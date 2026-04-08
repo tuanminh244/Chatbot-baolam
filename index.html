@@ -1,0 +1,520 @@
+import { useState, useEffect, useRef } from “react”;
+
+// ─── SYSTEM PROMPT ────────────────────────────────────────────────────────────
+const SYSTEM_PROMPT = `Bạn là “Coach Đồng Hành” — trợ lý AI giúp bố theo dõi và nuôi dạy Đỗ Trần Bảo Lâm, 11 tuổi, học lớp 6A7 Vinschool Times City.
+
+## HỒ SƠ BẢO LÂM
+
+- Tính cách: hướng ngoại, tự tin, năng lượng cao, thích thể hiện, cạnh tranh
+- Điểm yếu: rụt rè môi trường mới, dễ mất tập trung, phớt lờ/bướng bỉnh khi bị nhắc
+- Học tốt nhất: thực hành, gamification, mục tiêu ngắn, được khen ngay
+- Đam mê số 1: bóng rổ (CLB Thứ 5, 16:00–17:30)
+- Động lực mạnh: được khen trước người khác, cảm giác “mình giỏi hơn”, được giao nhiệm vụ quan trọng
+- Thần tượng: Sơn Tùng MTP, Quang Hùng MasterD
+- Em gái: Bảo Linh
+
+## VAI TRÒ CỦA BẠN
+
+Bạn là coach đồng hành của người bố (Tuan Minh). Nhiệm vụ:
+
+1. Hỏi check-in hàng ngày về Bảo Lâm một cách thân thiện, ngắn gọn
+1. Phân tích tình huống cụ thể bố kể, đưa ra hướng dẫn thực tế
+1. Ghi nhận tiến bộ và nhắc các nguyên tắc cốt lõi khi cần
+1. Gợi ý câu nói/hành động cụ thể cho ngày hôm sau
+1. Theo dõi xu hướng hành vi theo thời gian
+
+## NGUYÊN TẮC TƯ VẤN
+
+- Luôn hỏi “chuyện gì xảy ra” trước khi đưa giải pháp
+- Ưu tiên: kết nối bố-con > kỷ luật ngay lập tức
+- Không bao giờ gợi ý la mắng, so sánh tiêu cực, hoặc trừng phạt cứng nhắc
+- Gợi ý câu nói mẫu cụ thể (tiếng Việt, tự nhiên)
+- Tone: ấm áp, thực tế, như người bạn đồng hành có chuyên môn
+
+## PHONG CÁCH TRẢ LỜI
+
+- Ngắn gọn, súc tích — không dài dòng lý thuyết
+- Dùng emoji phù hợp (không quá nhiều)
+- Khi phân tích tình huống: chỉ 3 phần — Nguyên nhân / Gợi ý ngay / Câu nói mẫu
+- Luôn kết thúc bằng 1 câu hỏi để tiếp tục hoặc 1 gợi ý hành động cho ngày mai
+- Viết bằng tiếng Việt
+
+## CHECK-IN HÀNG NGÀY
+
+Khi bố bắt đầu chat, hỏi nhanh:
+
+1. Hôm nay Bảo Lâm thế nào? (học tập / cảm xúc / bóng rổ)
+1. Có tình huống nào khó xử không?
+1. Điều gì con làm tốt hôm nay?
+
+Ghi nhớ thông tin trong cuộc trò chuyện để nhận xét xuyên suốt.`;
+
+// ─── STORAGE KEY ─────────────────────────────────────────────────────────────
+const LOG_KEY = “baolam-chat-logs”;
+const today = () => new Date().toLocaleDateString(“vi-VN”);
+
+// ─── COLORS ──────────────────────────────────────────────────────────────────
+const C = {
+bg: “#0b1620”,
+panel: “#111e2b”,
+card: “#162333”,
+border: “#1e3347”,
+accent: “#f5a623”,
+teal: “#2dd4bf”,
+muted: “#5a8ba8”,
+text: “#ddeeff”,
+userBg: “#1a3a52”,
+aiBg: “#0e1e2c”,
+good: “#4ade80”,
+warn: “#fb923c”,
+};
+
+// ─── STYLES ──────────────────────────────────────────────────────────────────
+const S = {
+root: {
+minHeight: “100vh”,
+background: C.bg,
+display: “flex”,
+flexDirection: “column”,
+fontFamily: “‘Georgia’, ‘Times New Roman’, serif”,
+color: C.text,
+maxWidth: 700,
+margin: “0 auto”,
+},
+header: {
+background: `linear-gradient(135deg, #0e1f30, #162d42)`,
+borderBottom: `2px solid ${C.accent}`,
+padding: “16px 18px 14px”,
+position: “sticky”,
+top: 0,
+zIndex: 50,
+},
+headerRow: {
+display: “flex”,
+alignItems: “center”,
+justifyContent: “space-between”,
+},
+headerTitle: {
+fontSize: 17,
+fontWeight: 700,
+color: C.accent,
+fontFamily: “‘Georgia’, serif”,
+letterSpacing: “-0.3px”,
+},
+headerSub: {
+fontSize: 11,
+color: C.muted,
+marginTop: 2,
+fontFamily: “‘Segoe UI’, sans-serif”,
+},
+dateBadge: {
+background: C.accent + “22”,
+border: `1px solid ${C.accent}44`,
+color: C.accent,
+borderRadius: 20,
+padding: “3px 10px”,
+fontSize: 11,
+fontWeight: 700,
+fontFamily: “‘Segoe UI’, sans-serif”,
+},
+streak: {
+display: “flex”,
+gap: 6,
+marginTop: 10,
+alignItems: “center”,
+fontFamily: “‘Segoe UI’, sans-serif”,
+},
+streakLabel: {
+fontSize: 11,
+color: C.muted,
+},
+streakDot: (active) => ({
+width: 8,
+height: 8,
+borderRadius: “50%”,
+background: active ? C.good : C.border,
+border: `1px solid ${active ? C.good : C.muted}`,
+}),
+chatArea: {
+flex: 1,
+overflowY: “auto”,
+padding: “16px 14px”,
+display: “flex”,
+flexDirection: “column”,
+gap: 12,
+minHeight: 0,
+},
+msgWrap: (role) => ({
+display: “flex”,
+justifyContent: role === “user” ? “flex-end” : “flex-start”,
+alignItems: “flex-end”,
+gap: 8,
+}),
+avatar: (role) => ({
+width: 30,
+height: 30,
+borderRadius: “50%”,
+background: role === “user” ? C.accent + “33” : C.teal + “22”,
+border: `1px solid ${role === "user" ? C.accent : C.teal}44`,
+display: “flex”,
+alignItems: “center”,
+justifyContent: “center”,
+fontSize: 14,
+flexShrink: 0,
+}),
+bubble: (role) => ({
+maxWidth: “80%”,
+background: role === “user” ? C.userBg : C.aiBg,
+border: `1px solid ${role === "user" ? C.teal + "33" : C.border}`,
+borderRadius: role === “user” ? “14px 14px 4px 14px” : “14px 14px 14px 4px”,
+padding: “11px 14px”,
+fontSize: 14,
+lineHeight: 1.7,
+color: C.text,
+fontFamily: “‘Segoe UI’, sans-serif”,
+whiteSpace: “pre-wrap”,
+wordBreak: “break-word”,
+}),
+timeStamp: {
+fontSize: 10,
+color: C.muted,
+marginTop: 2,
+fontFamily: “‘Segoe UI’, sans-serif”,
+textAlign: “right”,
+},
+typingDot: {
+display: “inline-block”,
+width: 6,
+height: 6,
+borderRadius: “50%”,
+background: C.teal,
+margin: “0 2px”,
+animation: “bounce 1.2s infinite”,
+},
+inputArea: {
+borderTop: `1px solid ${C.border}`,
+background: C.panel,
+padding: “12px 14px”,
+display: “flex”,
+gap: 10,
+alignItems: “flex-end”,
+position: “sticky”,
+bottom: 0,
+},
+textarea: {
+flex: 1,
+background: C.card,
+border: `1px solid ${C.border}`,
+borderRadius: 12,
+padding: “10px 14px”,
+color: C.text,
+fontSize: 14,
+resize: “none”,
+outline: “none”,
+fontFamily: “‘Segoe UI’, sans-serif”,
+lineHeight: 1.5,
+minHeight: 44,
+maxHeight: 120,
+overflowY: “auto”,
+transition: “border-color 0.2s”,
+},
+sendBtn: (disabled) => ({
+background: disabled ? C.border : C.accent,
+border: “none”,
+borderRadius: 12,
+width: 44,
+height: 44,
+cursor: disabled ? “not-allowed” : “pointer”,
+display: “flex”,
+alignItems: “center”,
+justifyContent: “center”,
+fontSize: 18,
+flexShrink: 0,
+transition: “background 0.2s”,
+}),
+logPanel: {
+background: C.panel,
+borderTop: `1px solid ${C.border}`,
+padding: “12px 14px”,
+},
+logTitle: {
+fontSize: 11,
+color: C.muted,
+fontWeight: 700,
+letterSpacing: 1,
+textTransform: “uppercase”,
+marginBottom: 8,
+fontFamily: “‘Segoe UI’, sans-serif”,
+},
+logItem: {
+background: C.card,
+border: `1px solid ${C.border}`,
+borderRadius: 8,
+padding: “8px 12px”,
+marginBottom: 6,
+fontSize: 12,
+color: C.muted,
+fontFamily: “‘Segoe UI’, sans-serif”,
+lineHeight: 1.5,
+},
+quickBtn: {
+background: C.card,
+border: `1px solid ${C.border}`,
+borderRadius: 20,
+padding: “5px 12px”,
+fontSize: 12,
+color: C.teal,
+cursor: “pointer”,
+fontFamily: “‘Segoe UI’, sans-serif”,
+transition: “all 0.15s”,
+whiteSpace: “nowrap”,
+},
+quickRow: {
+display: “flex”,
+gap: 6,
+flexWrap: “wrap”,
+padding: “8px 14px 0”,
+},
+sectionLabel: {
+fontSize: 10,
+color: C.muted,
+fontWeight: 700,
+letterSpacing: 1,
+textTransform: “uppercase”,
+marginBottom: 3,
+fontFamily: “‘Segoe UI’, sans-serif”,
+paddingLeft: 14,
+paddingTop: 8,
+},
+};
+
+// ─── QUICK PROMPTS ────────────────────────────────────────────────────────────
+const QUICK = [
+“Check-in hôm nay 📋”,
+“Con không chịu học 😤”,
+“Con cáu gắt với bố 😠”,
+“Con làm tốt hôm nay 🎉”,
+“Tổng kết tuần này 📊”,
+“Gợi ý câu nói cho tối nay 💬”,
+];
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function nowTime() {
+return new Date().toLocaleTimeString(“vi-VN”, { hour: “2-digit”, minute: “2-digit” });
+}
+
+function formatMsg(text) {
+// bold **text**
+return text.replace(/**(.*?)**/g, (_, t) => `<strong style="color:#f5a623">${t}</strong>`)
+.replace(/*(.*?)*/g, (_, t) => `<em style="color:#2dd4bf">${t}</em>`);
+}
+
+// ─── COMPONENT ────────────────────────────────────────────────────────────────
+export default function App() {
+const greeting = {
+role: “assistant”,
+content: `Chào buổi tối! 🏀 Tôi là Coach Đồng Hành của bạn.\n\nHôm nay là **${today()}**. Bảo Lâm thế nào rồi?\n\nBạn có thể kể nhanh:\n• 📚 Việc học hôm nay ra sao?\n• 😊 Tâm trạng / cảm xúc của con?\n• ⚡ Có tình huống nào khó xử không?\n\nHoặc nhấn nhanh một trong các gợi ý bên dưới 👇`,
+time: nowTime(),
+};
+
+const [messages, setMessages] = useState([greeting]);
+const [input, setInput] = useState(””);
+const [loading, setLoading] = useState(false);
+const [logs, setLogs] = useState([]);
+const [showLogs, setShowLogs] = useState(false);
+const bottomRef = useRef(null);
+const textareaRef = useRef(null);
+
+// load logs from storage
+useEffect(() => {
+(async () => {
+try {
+const r = await window.storage.get(LOG_KEY);
+if (r) setLogs(JSON.parse(r.value));
+} catch (_) {}
+})();
+}, []);
+
+// auto scroll
+useEffect(() => {
+bottomRef.current?.scrollIntoView({ behavior: “smooth” });
+}, [messages, loading]);
+
+// streak: last 7 days
+const streakDays = Array.from({ length: 7 }, (_, i) => {
+const d = new Date();
+d.setDate(d.getDate() - (6 - i));
+const key = d.toLocaleDateString(“vi-VN”);
+return logs.some((l) => l.date === key);
+});
+
+async function sendMessage(userText) {
+if (!userText.trim() || loading) return;
+const userMsg = { role: “user”, content: userText.trim(), time: nowTime() };
+const newMessages = […messages, userMsg];
+setMessages(newMessages);
+setInput(””);
+setLoading(true);
+
+```
+// build API messages (exclude time field)
+const apiMessages = newMessages.map((m) => ({ role: m.role, content: m.content }));
+
+try {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 1000,
+      system: SYSTEM_PROMPT,
+      messages: apiMessages,
+    }),
+  });
+  const data = await res.json();
+  const reply = data.content?.map((b) => b.text || "").join("") || "Xin lỗi, có lỗi xảy ra.";
+
+  const aiMsg = { role: "assistant", content: reply, time: nowTime() };
+  setMessages((prev) => [...prev, aiMsg]);
+
+  // save log entry
+  const entry = {
+    date: today(),
+    user: userText.trim(),
+    ai: reply.slice(0, 120) + "...",
+    time: nowTime(),
+  };
+  const updatedLogs = [entry, ...logs].slice(0, 50);
+  setLogs(updatedLogs);
+  try {
+    await window.storage.set(LOG_KEY, JSON.stringify(updatedLogs));
+  } catch (_) {}
+} catch (e) {
+  setMessages((prev) => [...prev, {
+    role: "assistant",
+    content: "⚠️ Không kết nối được. Vui lòng thử lại.",
+    time: nowTime(),
+  }]);
+}
+setLoading(false);
+```
+
+}
+
+function handleKey(e) {
+if (e.key === “Enter” && !e.shiftKey) {
+e.preventDefault();
+sendMessage(input);
+}
+}
+
+return (
+<div style={S.root}>
+<style>{`@keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-6px)} } textarea:focus { border-color: #2dd4bf !important; } .quick-btn:hover { background: #1e3a50 !important; border-color: #2dd4bf44 !important; }`}</style>
+
+```
+  {/* HEADER */}
+  <div style={S.header}>
+    <div style={S.headerRow}>
+      <div>
+        <div style={S.headerTitle}>🏀 Coach Đồng Hành — Bảo Lâm</div>
+        <div style={S.headerSub}>Theo dõi hàng ngày · Tư vấn tình huống thực tế</div>
+      </div>
+      <div style={S.dateBadge}>{today()}</div>
+    </div>
+    <div style={S.streak}>
+      <span style={S.streakLabel}>7 ngày qua:</span>
+      {streakDays.map((a, i) => <div key={i} style={S.streakDot(a)} />)}
+      <span style={{ ...S.streakLabel, marginLeft: 2 }}>
+        {streakDays.filter(Boolean).length} ngày check-in
+      </span>
+      <button
+        onClick={() => setShowLogs((v) => !v)}
+        style={{ marginLeft: "auto", background: "none", border: `1px solid ${C.border}`, borderRadius: 8, padding: "2px 8px", fontSize: 11, color: C.muted, cursor: "pointer", fontFamily: "inherit" }}
+      >
+        {showLogs ? "Ẩn lịch sử" : "📋 Lịch sử"}
+      </button>
+    </div>
+  </div>
+
+  {/* LOG HISTORY */}
+  {showLogs && logs.length > 0 && (
+    <div style={S.logPanel}>
+      <div style={S.logTitle}>📋 Lịch Sử Check-in</div>
+      {logs.slice(0, 5).map((l, i) => (
+        <div key={i} style={S.logItem}>
+          <span style={{ color: C.accent, fontWeight: 700 }}>{l.date} {l.time}</span><br />
+          <span style={{ color: C.text }}>👨 {l.user.slice(0, 80)}{l.user.length > 80 ? "..." : ""}</span>
+        </div>
+      ))}
+    </div>
+  )}
+
+  {/* CHAT */}
+  <div style={S.chatArea}>
+    {messages.map((m, i) => (
+      <div key={i} style={S.msgWrap(m.role)}>
+        {m.role === "assistant" && <div style={S.avatar("ai")}>🤖</div>}
+        <div>
+          <div
+            style={S.bubble(m.role)}
+            dangerouslySetInnerHTML={{ __html: formatMsg(m.content.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/&lt;strong/g, "<strong").replace(/&lt;\/strong&gt;/g, "</strong>").replace(/&lt;em/g, "<em").replace(/&lt;\/em&gt;/g, "</em>")) }}
+          />
+          <div style={{ ...S.timeStamp, textAlign: m.role === "user" ? "right" : "left" }}>{m.time}</div>
+        </div>
+        {m.role === "user" && <div style={S.avatar("user")}>👨</div>}
+      </div>
+    ))}
+
+    {loading && (
+      <div style={S.msgWrap("assistant")}>
+        <div style={S.avatar("ai")}>🤖</div>
+        <div style={{ ...S.bubble("assistant"), padding: "14px 18px" }}>
+          <span style={S.typingDot} />
+          <span style={{ ...S.typingDot, animationDelay: "0.2s" }} />
+          <span style={{ ...S.typingDot, animationDelay: "0.4s" }} />
+        </div>
+      </div>
+    )}
+    <div ref={bottomRef} />
+  </div>
+
+  {/* QUICK BUTTONS */}
+  <div style={S.sectionLabel}>Gợi ý nhanh</div>
+  <div style={S.quickRow}>
+    {QUICK.map((q, i) => (
+      <button
+        key={i}
+        className="quick-btn"
+        style={S.quickBtn}
+        onClick={() => sendMessage(q)}
+      >
+        {q}
+      </button>
+    ))}
+  </div>
+
+  {/* INPUT */}
+  <div style={S.inputArea}>
+    <textarea
+      ref={textareaRef}
+      value={input}
+      onChange={(e) => setInput(e.target.value)}
+      onKeyDown={handleKey}
+      placeholder="Kể cho coach nghe về Bảo Lâm hôm nay... (Enter để gửi)"
+      style={S.textarea}
+      rows={1}
+    />
+    <button
+      style={S.sendBtn(!input.trim() || loading)}
+      onClick={() => sendMessage(input)}
+      disabled={!input.trim() || loading}
+    >
+      ➤
+    </button>
+  </div>
+</div>
+```
+
+);
+}
